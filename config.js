@@ -4,7 +4,7 @@
  */
 window.APP_CONFIG = {
   // URL ของ Google Apps Script Web App (ลงท้ายด้วย /exec)
-  GAS_API_URL: 'https://script.google.com/macros/s/AKfycbzwXe385MBi6rWJ2rXzvVDJsGVcKqvEl3Ojq6_kXs_P7Fpv8wCWClyaw5UWf8Mx-VsUMw/exec',
+  GAS_API_URL: 'https://script.google.com/macros/s/AKfycbxZKZMUEgjfs02h2xKFzUpxh9bQ4eKxLtraQdPYjyHj0bBTvcYfsVa32tOXgiT0t7bEGA/exec',
 
   // LINE LIFF ID สำหรับหน้านักเรียนเช็คชื่อ (เช่น 1234567890-xxxxxxxx)
   LIFF_ID_STUDENT: '2013132382-vAWMputm'
