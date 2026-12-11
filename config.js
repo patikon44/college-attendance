@@ -7,5 +7,5 @@ window.APP_CONFIG = {
   GAS_API_URL: 'https://script.google.com/macros/s/AKfycbxHyNd-eIejPTPFWqeGPLX1haRFSrzSBQACXYYVTulkXFEtnKWzuSVeeGC6UyUClspH9Q/exec',
 
   // LINE LIFF ID สำหรับหน้านักเรียนเช็คชื่อ (เช่น 1234567890-xxxxxxxx)
-  LIFF_ID_STUDENT: 'YOUR_LIFF_ID_HERE'
+  LIFF_ID_STUDENT: '2013132382-vAWMputm'
 };
