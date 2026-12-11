@@ -6,6 +6,7 @@
   <title>แอดมิน - ระบบเช็คชื่อกิจกรรมวิทยาลัย</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="./config.js"></script>
   <style>
     :root {
@@ -18,7 +19,7 @@
     }
     * { box-sizing: border-box; font-family: 'Sarabun', -apple-system, sans-serif; }
     body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
-    .container { max-width: 960px; margin: 0 auto; }
+    .container { max-width: 1020px; margin: 0 auto; }
     .topbar {
       background: #0f172a; color: #fff; padding: 16px 20px; border-radius: 14px;
       display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;
@@ -34,6 +35,13 @@
       margin-bottom: 16px; border: 1px solid var(--border);
     }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .kpi-card {
+      background: #f8fafc; border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px 14px; text-align: center;
+    }
+    .kpi-num { font-size: 1.5rem; font-weight: 800; color: #0f172a; }
+    .kpi-label { font-size: 0.82rem; color: var(--muted); margin-top: 2px; }
     label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 4px; color: #334155; }
     input, select, button {
       width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
@@ -42,6 +50,7 @@
     button { cursor: pointer; font-weight: 600; border: none; }
     .btn-primary { background: var(--primary); color: #fff; }
     .btn-success { background: #15803d; color: #fff; }
+    .btn-excel { background: #0f766e; color: #fff; }
     .btn-danger { background: #dc2626; color: #fff; width: auto; padding: 6px 12px; font-size: 0.82rem; }
     .btn-outline { background: #e2e8f0; color: #1e293b; }
     #map { height: 340px; border-radius: 12px; margin: 10px 0; border: 1px solid var(--border); }
@@ -63,6 +72,15 @@
       flex-wrap: wrap; gap: 8px; margin-bottom: 6px;
     }
     .map-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .room-box {
+      border: 1px solid var(--border); border-radius: 12px;
+      padding: 14px; margin-bottom: 12px; background: #fff;
+    }
+    .room-header {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 10px;
+    }
+    .btn-sm { width: auto; padding: 7px 12px; font-size: 0.84rem; border-radius: 8px; }
   </style>
 </head>
 <body>
@@ -70,7 +88,7 @@
     <div class="topbar">
       <div>
         <div style="font-size:1.15rem;font-weight:700;">🛠️ ระบบจัดการแอดมิน (College Attendance)</div>
-        <div style="font-size:0.82rem;opacity:0.8;">จัดการกิจกรรม • ตีกรอบ GPS 4 มุม / วงกลม • ครูที่ปรึกษา • แจ้งเตือน LINE</div>
+        <div style="font-size:0.82rem;opacity:0.8;">จัดการกิจกรรม • กรอบ GPS 4 มุม • ครูที่ปรึกษา • รายงาน Excel & แจ้งเตือน LINE</div>
       </div>
       <button id="btnLogout" class="btn-outline hidden" style="width:auto;padding:8px 14px;" onclick="logout()">ออกจากระบบ</button>
     </div>
@@ -79,7 +97,7 @@
     <div id="loginBox" class="card" style="max-width:400px;margin:40px auto;">
       <h2 style="margin-top:0;">🔐 เข้าสู่ระบบแอดมิน</h2>
       <label>รหัสผ่านแอดมิน (Admin PIN)</label>
-      <input type="password" id="pinInput" placeholder="กรอกรหัส PIN (ค่าเริ่มต้น 123456)" style="margin-bottom:12px;" />
+      <input type="password" id="pinInput" placeholder="กรอกรหัส PIN" style="margin-bottom:12px;" />
       <button class="btn-primary" onclick="login()">เข้าสู่ระบบ</button>
       <div id="loginErr" style="color:#dc2626;font-size:0.85rem;margin-top:8px;"></div>
     </div>
@@ -89,7 +107,7 @@
       <div class="tabs">
         <button class="tab-btn active" onclick="switchTab('events', this)">📅 จัดการกิจกรรม & GPS</button>
         <button class="tab-btn" onclick="switchTab('advisors', this)">👩‍🏫 ครูที่ปรึกษา</button>
-        <button class="tab-btn" onclick="switchTab('report', this)">📢 สรุปคนขาด & แจ้งเตือน LINE</button>
+        <button class="tab-btn" onclick="switchTab('report', this)">📊 รายงานแยกห้อง (Excel) & แจ้งเตือน LINE</button>
       </div>
 
       <!-- แท็บ 1: จัดการกิจกรรม -->
@@ -179,7 +197,7 @@
           <div class="grid-2">
             <div><label>LINE User ID (ขึ้นต้นด้วย U...)</label><input id="advUid" placeholder="Uxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" /></div>
             <div><label>ชื่อครูที่ปรึกษา</label><input id="advName" placeholder="เช่น อ.สมชาย ใจดี" /></div>
-            <div><label>ห้องที่ปรึกษา (ต้องตรงกับห้องนักเรียน)</label><input id="advRoom" placeholder="เช่น ปวช.1/1" /></div>
+            <div><label>ห้องที่ปรึกษา (ต้องตรงกับห้องนักเรียน)</label><input id="advRoom" placeholder="เช่น ชทลธ.33" /></div>
           </div>
           <button class="btn-primary" style="margin-top:12px;" onclick="submitAdvisor()">💾 บันทึกครูที่ปรึกษา</button>
         </div>
@@ -197,17 +215,17 @@
         </div>
       </div>
 
-      <!-- แท็บ 3: รายงานคนขาด & แจ้งเตือน -->
+      <!-- แท็บ 3: รายงานแยกห้อง + Export Excel + แจ้งเตือน LINE -->
       <div id="tab-report" class="hidden">
         <div class="card">
-          <h3 style="margin-top:0;">📢 ตรวจสอบผู้ขาดกิจกรรม & ส่งแจ้งเตือนครูที่ปรึกษาทาง LINE</h3>
+          <h3 style="margin-top:0;">📊 รายงานสรุปการเข้าร่วมกิจกรรมแยกตามห้อง & ส่งออก Excel</h3>
           <div class="grid-2" style="align-items:end;">
             <div>
-              <label>เลือกกิจกรรม</label>
+              <label>1. เลือกกิจกรรม</label>
               <select id="reportEventSelect"></select>
             </div>
             <div>
-              <button class="btn-primary" onclick="loadAbsentReport()">🔍 ดูสรุปยอดแยกตามห้อง</button>
+              <button class="btn-primary" onclick="loadAbsentReport()">🔍 โหลดรายงานสรุปแยกตามห้อง</button>
             </div>
           </div>
         </div>
@@ -215,8 +233,61 @@
         <div id="reportResultBox" class="card hidden">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
             <h3 id="reportTitle" style="margin:0;">สรุปผลการเข้าร่วม</h3>
-            <button class="btn-success" style="width:auto;padding:10px 16px;" onclick="sendLineNotify('ALL')">📨 ส่งแจ้งเตือนครูที่ปรึกษาทุกห้องทาง LINE</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn-excel btn-sm" onclick="exportExcel('ALL')">📥 ส่งออก Excel (สรุป + แยกชีตทุกห้อง)</button>
+              <button class="btn-success btn-sm" onclick="sendLineNotify('ALL')">📨 แจ้งเตือนครูทุกห้องทาง LINE</button>
+            </div>
           </div>
+
+          <!-- ตัวกรองเลือกดูห้องทั้งหมด หรือเฉพาะห้อง -->
+          <div class="grid-2" style="margin-bottom:14px;align-items:end;">
+            <div>
+              <label>กรองแสดงผลตามห้องเรียน (Group by Room)</label>
+              <select id="reportRoomFilter" onchange="renderReportView()"></select>
+            </div>
+            <div id="exportSingleWrap" class="hidden">
+              <button class="btn-excel" onclick="exportFilteredExcel()">📥 ส่งออก Excel เฉพาะห้องที่เลือก</button>
+            </div>
+          </div>
+
+          <!-- ตัวเลขสรุปภาพรวม -->
+          <div class="grid-4">
+            <div class="kpi-card">
+              <div id="kpiTotal" class="kpi-num">0</div>
+              <div class="kpi-label">นักศึกษาทั้งหมด (คน)</div>
+            </div>
+            <div class="kpi-card" style="background:#f0fdf4;border-color:#bbf7d0;">
+              <div id="kpiPresent" class="kpi-num" style="color:#15803d;">0</div>
+              <div class="kpi-label">เข้าร่วมแล้ว (คน)</div>
+            </div>
+            <div class="kpi-card" style="background:#fef2f2;border-color:#fecaca;">
+              <div id="kpiAbsent" class="kpi-num" style="color:#b91c1c;">0</div>
+              <div class="kpi-label">ขาดกิจกรรม (คน)</div>
+            </div>
+            <div class="kpi-card" style="background:#eff6ff;border-color:#bfdbfe;">
+              <div id="kpiPct" class="kpi-num" style="color:#1d4ed8;">0%</div>
+              <div class="kpi-label">อัตราการเข้าร่วม</div>
+            </div>
+          </div>
+
+          <!-- ตารางสรุปแยกตามห้อง -->
+          <div style="overflow-x:auto;margin-bottom:16px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>ห้องเรียน</th>
+                  <th>ครูที่ปรึกษา</th>
+                  <th>ทั้งหมด</th>
+                  <th>มาเข้าร่วม</th>
+                  <th>ขาด</th>
+                  <th>ร้อยละการเข้า</th>
+                </tr>
+              </thead>
+              <tbody id="summaryTableBody"></tbody>
+            </table>
+          </div>
+
+          <!-- รายละเอียดรายชื่อแยกตามแต่ละห้อง -->
           <div id="reportRoomsContainer"></div>
         </div>
       </div>
@@ -226,9 +297,10 @@
   <script>
     let adminPin = '';
     let appData = { events: [], advisors: [] };
+    let currentReport = null; // เก็บข้อมูลรายงานล่าสุดสำหรับกรองและส่งออก Excel
     let map, centerMarker, circleLayer, polygonLayer;
     let cornerMarkers = [];
-    let cornerCoords = []; // [[lat, lng], ...] 4 จุด
+    let cornerCoords = [];
 
     document.getElementById('evDate').valueAsDate = new Date();
 
@@ -276,15 +348,15 @@
       if (name === 'events' && map) setTimeout(() => map.invalidateSize(), 150);
     }
 
-    // ==================== แผนที่รองรับกรอบสี่เหลี่ยม 4 มุม (ลากปรับเอียงได้) ====================
+    // ==================== แผนที่กรอบสี่เหลี่ยม 4 มุม ====================
     function makeDefaultBox(lat, lng) {
-      const dLat = 0.0007; // ประมาณ 75 เมตร
-      const dLng = 0.0010; // ประมาณ 105 เมตร
+      const dLat = 0.0007;
+      const dLng = 0.0010;
       return [
-        [lat + dLat, lng - dLng], // มุมบนซ้าย
-        [lat + dLat, lng + dLng], // มุมบนขวา
-        [lat - dLat, lng + dLng], // มุมล่างขวา
-        [lat - dLat, lng - dLng]  // มุมล่างซ้าย
+        [lat + dLat, lng - dLng],
+        [lat + dLat, lng + dLng],
+        [lat - dLat, lng + dLng],
+        [lat - dLat, lng - dLng]
       ];
     }
 
@@ -299,17 +371,12 @@
         attribution: '© OpenStreetMap'
       }).addTo(map);
 
-      // หมุดกลาง + วงกลม (สำหรับโหมดวงกลม)
       centerMarker = L.marker([lat, lng], { draggable: true });
       circleLayer = L.circle([lat, lng], { radius, color: '#1d4ed8', fillOpacity: 0.15 });
 
-      // กรอบสี่เหลี่ยม 4 มุม (สำหรับโหมดสี่เหลี่ยม)
       cornerCoords = makeDefaultBox(lat, lng);
       polygonLayer = L.polygon(cornerCoords, {
-        color: '#1d4ed8',
-        weight: 2.5,
-        fillColor: '#3b82f6',
-        fillOpacity: 0.22
+        color: '#1d4ed8', weight: 2.5, fillColor: '#3b82f6', fillOpacity: 0.22
       });
 
       cornerMarkers = cornerCoords.map((pt, idx) => {
@@ -331,12 +398,8 @@
 
       map.on('click', e => {
         const mode = document.getElementById('areaMode').value;
-        if (mode === 'circle') {
-          setCirclePoint(e.latlng.lat, e.latlng.lng);
-        } else {
-          // ย้ายกรอบสี่เหลี่ยมทั้งกรอบไปยังจุดที่คลิก
-          movePolygonToCenter(e.latlng.lat, e.latlng.lng);
-        }
+        if (mode === 'circle') setCirclePoint(e.latlng.lat, e.latlng.lng);
+        else movePolygonToCenter(e.latlng.lat, e.latlng.lng);
       });
 
       centerMarker.on('dragend', e => {
@@ -350,10 +413,8 @@
     function switchAreaMode() {
       const mode = document.getElementById('areaMode').value;
       const isPoly = mode === 'polygon';
-
       document.getElementById('radiusFieldWrap').classList.toggle('hidden', isPoly);
       document.getElementById('polyInfoWrap').classList.toggle('hidden', !isPoly);
-
       if (!map) return;
 
       if (isPoly) {
@@ -384,11 +445,7 @@
       const oldLng = cornerCoords.reduce((s, p) => s + p[1], 0) / cornerCoords.length;
       const dLat = newLat - oldLat;
       const dLng = newLng - oldLng;
-
-      cornerCoords = cornerCoords.map(([la, ln]) => [
-        Number((la + dLat).toFixed(6)),
-        Number((ln + dLng).toFixed(6))
-      ]);
+      cornerCoords = cornerCoords.map(([la, ln]) => [Number((la + dLat).toFixed(6)), Number((ln + dLng).toFixed(6))]);
       polygonLayer.setLatLngs(cornerCoords);
       cornerMarkers.forEach((m, i) => m.setLatLng(cornerCoords[i]));
       syncCentroidInputs();
@@ -415,7 +472,6 @@
       const lng = Number(document.getElementById('evLng').value);
       const r = Number(document.getElementById('evRadius').value);
       const mode = document.getElementById('areaMode').value;
-
       if (mode === 'circle' && centerMarker && circleLayer) {
         centerMarker.setLatLng([lat, lng]);
         circleLayer.setLatLng([lat, lng]).setRadius(r);
@@ -429,11 +485,8 @@
     function useMyLocation() {
       navigator.geolocation.getCurrentPosition(pos => {
         const { latitude, longitude } = pos.coords;
-        if (document.getElementById('areaMode').value === 'polygon') {
-          movePolygonToCenter(latitude, longitude);
-        } else {
-          setCirclePoint(latitude, longitude);
-        }
+        if (document.getElementById('areaMode').value === 'polygon') movePolygonToCenter(latitude, longitude);
+        else setCirclePoint(latitude, longitude);
         map.setView([latitude, longitude], 17);
       }, () => alert('ไม่สามารถดึงพิกัดปัจจุบันได้'));
     }
@@ -469,7 +522,6 @@
       };
 
       if (!event.eventName || !dateStr) return alert('กรุณากรอกชื่อกิจกรรมและวันที่');
-
       const res = await apiPost({ action: 'createEvent', event });
       if (res.ok) {
         alert('✅ เพิ่มกิจกรรมเรียบร้อยแล้ว');
@@ -552,36 +604,223 @@
       ).join('');
     }
 
+    // ==================== รายงานแยกตามห้อง + ส่งออก Excel (.xlsx) ====================
     async function loadAbsentReport() {
       const eventId = document.getElementById('reportEventSelect').value;
       if (!eventId) return;
       const res = await apiGet({ action: 'getAbsentReport', pin: adminPin, eventId });
       if (!res.ok) return alert(res.error);
 
-      document.getElementById('reportResultBox').classList.remove('hidden');
-      document.getElementById('reportTitle').textContent = `สรุปผล: ${res.event.eventName} (${res.event.roundName})`;
+      // เรียงรายชื่อนักศึกษาตามรหัสนักศึกษาในแต่ละห้อง
+      res.rooms.forEach(rm => {
+        rm.presentList.sort((a, b) => String(a.studentId).localeCompare(String(b.studentId)));
+        rm.absentList.sort((a, b) => String(a.studentId).localeCompare(String(b.studentId)));
+      });
 
-      const box = document.getElementById('reportRoomsContainer');
-      box.innerHTML = res.rooms.map(rm => {
-        const advNames = rm.advisors.map(a => a.advisorName).join(', ') || '⚠️ ยังไม่ได้ผูกครูที่ปรึกษา';
-        const absents = rm.absentList.map(s => `<li>${s.studentId} ${s.fullName}</li>`).join('') || '<li>ไม่มีผู้ขาดกิจกรรม 🎉</li>';
+      currentReport = res;
+      document.getElementById('reportResultBox').classList.remove('hidden');
+      document.getElementById('reportTitle').textContent = `สรุปผล: ${res.event.eventName} (${res.event.roundName}) • วันที่ ${res.event.eventDate}`;
+
+      // เติมตัวเลือกกรองห้องเรียน
+      const filterSel = document.getElementById('reportRoomFilter');
+      filterSel.innerHTML = `<option value="ALL">📚 แสดงทุกห้องทั้งหมด (${res.rooms.length} ห้อง)</option>` +
+        res.rooms.map(rm => `<option value="${rm.room}">🏫 ห้อง ${rm.room} (มา ${rm.present}/${rm.total} คน)</option>`).join('');
+
+      renderReportView();
+    }
+
+    function renderReportView() {
+      if (!currentReport) return;
+      const selectedRoom = document.getElementById('reportRoomFilter').value;
+      const filteredRooms = selectedRoom === 'ALL'
+        ? currentReport.rooms
+        : currentReport.rooms.filter(r => r.room === selectedRoom);
+
+      document.getElementById('exportSingleWrap').classList.toggle('hidden', selectedRoom === 'ALL');
+
+      // คำนวณ KPI รวมตามห้องที่เลือก
+      const sumTotal = filteredRooms.reduce((s, r) => s + r.total, 0);
+      const sumPresent = filteredRooms.reduce((s, r) => s + r.present, 0);
+      const sumAbsent = filteredRooms.reduce((s, r) => s + r.absent, 0);
+      const pct = sumTotal > 0 ? ((sumPresent / sumTotal) * 100).toFixed(1) : '0.0';
+
+      document.getElementById('kpiTotal').textContent = sumTotal;
+      document.getElementById('kpiPresent').textContent = sumPresent;
+      document.getElementById('kpiAbsent').textContent = sumAbsent;
+      document.getElementById('kpiPct').textContent = `${pct}%`;
+
+      // ตารางสรุปแยกตามห้อง
+      document.getElementById('summaryTableBody').innerHTML = filteredRooms.map(rm => {
+        const advNames = rm.advisors.map(a => a.advisorName).join(', ') || '-';
+        const rmPct = rm.total > 0 ? ((rm.present / rm.total) * 100).toFixed(1) : '0.0';
         return `
-          <div style="border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <tr>
+            <td><b>${rm.room}</b></td>
+            <td>${advNames}</td>
+            <td>${rm.total}</td>
+            <td style="color:#15803d;font-weight:700;">${rm.present}</td>
+            <td style="color:#b91c1c;font-weight:700;">${rm.absent}</td>
+            <td><b>${rmPct}%</b></td>
+          </tr>`;
+      }).join('') || '<tr><td colspan="6">ไม่พบข้อมูลนักศึกษา</td></tr>';
+
+      // การ์ดรายละเอียดแต่ละห้อง (ดูได้ทั้งรายชื่อคนมาและคนขาด)
+      const box = document.getElementById('reportRoomsContainer');
+      box.innerHTML = filteredRooms.map(rm => {
+        const advNames = rm.advisors.map(a => a.advisorName).join(', ') || '⚠️ ยังไม่ได้ผูกครูที่ปรึกษา';
+        const presentRows = rm.presentList.map((s, idx) => `
+          <tr>
+            <td>${idx + 1}</td>
+            <td>${s.studentId}</td>
+            <td>${s.fullName}</td>
+            <td>${s.checkinTime}</td>
+            <td>${s.photoUrl ? `<a href="${s.photoUrl}" target="_blank">ดูรูป</a>` : '-'}</td>
+          </tr>`).join('') || '<tr><td colspan="5">ยังไม่มีผู้เช็คชื่อ</td></tr>';
+
+        const absentRows = rm.absentList.map((s, idx) => `
+          <tr>
+            <td>${idx + 1}</td>
+            <td>${s.studentId}</td>
+            <td>${s.fullName}</td>
+          </tr>`).join('') || '<tr><td colspan="3">ไม่มีผู้ขาดกิจกรรม 🎉</td></tr>';
+
+        return `
+          <div class="room-box">
+            <div class="room-header">
               <div>
-                <b>ห้อง ${rm.room}</b> • ครูที่ปรึกษา: ${advNames}<br>
+                <b style="font-size:1.05rem;">🏫 ห้อง ${rm.room}</b> • ครูที่ปรึกษา: ${advNames}<br>
                 <span style="font-size:0.88rem;">ทั้งหมด ${rm.total} คน | ✅ มา ${rm.present} คน | ❌ ขาด ${rm.absent} คน</span>
               </div>
-              <button class="btn-success" style="width:auto;padding:8px 12px;font-size:0.85rem;" onclick="sendLineNotify('${rm.room}')">
-                ส่งแจ้งเตือนห้องนี้
-              </button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn-excel btn-sm" onclick="exportExcel('${rm.room}')">📥 Excel ห้องนี้</button>
+                <button class="btn-success btn-sm" onclick="sendLineNotify('${rm.room}')">📨 แจ้งเตือนครูห้องนี้</button>
+              </div>
             </div>
-            <details style="margin-top:8px;">
-              <summary style="cursor:pointer;font-size:0.85rem;color:#b91c1c;">ดูรายชื่อผู้ขาด (${rm.absent} คน)</summary>
-              <ul style="margin:6px 0 0 18px;font-size:0.88rem;">${absents}</ul>
+
+            <details style="margin-top:10px;" ${selectedRoom !== 'ALL' ? 'open' : ''}>
+              <summary style="cursor:pointer;font-size:0.88rem;color:#15803d;font-weight:600;">✅ รายชื่อผู้เข้าร่วม (${rm.present} คน)</summary>
+              <div style="overflow-x:auto;margin-top:6px;">
+                <table>
+                  <thead><tr><th>ลำดับ</th><th>รหัสนักศึกษา</th><th>ชื่อ-นามสกุล</th><th>เวลาเช็คชื่อ</th><th>หลักฐาน</th></tr></thead>
+                  <tbody>${presentRows}</tbody>
+                </table>
+              </div>
+            </details>
+
+            <details style="margin-top:8px;" ${selectedRoom !== 'ALL' ? 'open' : ''}>
+              <summary style="cursor:pointer;font-size:0.88rem;color:#b91c1c;font-weight:600;">❌ รายชื่อผู้ขาดกิจกรรม (${rm.absent} คน)</summary>
+              <div style="overflow-x:auto;margin-top:6px;">
+                <table>
+                  <thead><tr><th>ลำดับ</th><th>รหัสนักศึกษา</th><th>ชื่อ-นามสกุล</th></tr></thead>
+                  <tbody>${absentRows}</tbody>
+                </table>
+              </div>
             </details>
           </div>`;
       }).join('') || '<p>ไม่พบข้อมูลนักศึกษาในระบบ</p>';
+    }
+
+    function sanitizeSheetName(name, usedNames) {
+      const clean = String(name || 'Room').replace(/[\\\/\?\*\[\]:]/g, '-').trim().slice(0, 31) || 'Room';
+      let finalName = clean;
+      let counter = 2;
+      while (usedNames.has(finalName)) {
+        const suffix = `_${counter++}`;
+        finalName = clean.slice(0, 31 - suffix.length) + suffix;
+      }
+      usedNames.add(finalName);
+      return finalName;
+    }
+
+    function exportFilteredExcel() {
+      const selectedRoom = document.getElementById('reportRoomFilter').value;
+      exportExcel(selectedRoom);
+    }
+
+    function exportExcel(targetRoom) {
+      if (!currentReport) return alert('กรุณาโหลดรายงานก่อนส่งออก Excel');
+      const ev = currentReport.event;
+      const roomsToExport = targetRoom === 'ALL'
+        ? currentReport.rooms
+        : currentReport.rooms.filter(r => r.room === targetRoom);
+
+      if (roomsToExport.length === 0) return alert('ไม่พบข้อมูลสำหรับส่งออก');
+
+      const wb = XLSX.utils.book_new();
+      const usedNames = new Set();
+
+      // ชีตที่ 1: สรุปยอดแยกตามห้อง (Group by Room)
+      const summaryRows = [
+        ['รายงานสรุปการเข้าร่วมกิจกรรม'],
+        ['ชื่อกิจกรรม', ev.eventName, 'รอบ', ev.roundName, 'วันที่', ev.eventDate],
+        [],
+        ['ห้องเรียน', 'ครูที่ปรึกษา', 'ทั้งหมด (คน)', 'มาเข้าร่วม (คน)', 'ขาด (คน)', 'ร้อยละการเข้า (%)']
+      ];
+
+      let grandTotal = 0, grandPresent = 0, grandAbsent = 0;
+      roomsToExport.forEach(rm => {
+        grandTotal += rm.total;
+        grandPresent += rm.present;
+        grandAbsent += rm.absent;
+        const pct = rm.total > 0 ? Number(((rm.present / rm.total) * 100).toFixed(1)) : 0;
+        const adv = rm.advisors.map(a => a.advisorName).join(', ') || '-';
+        summaryRows.push([rm.room, adv, rm.total, rm.present, rm.absent, pct]);
+      });
+
+      const grandPct = grandTotal > 0 ? Number(((grandPresent / grandTotal) * 100).toFixed(1)) : 0;
+      summaryRows.push(['รวมทั้งหมด', '', grandTotal, grandPresent, grandAbsent, grandPct]);
+
+      const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
+      wsSummary['!cols'] = [{ wch: 16 }, { wch: 24 }, { wch: 14 }, { wch: 16 }, { wch: 12 }, { wch: 18 }];
+      XLSX.utils.book_append_sheet(wb, wsSummary, sanitizeSheetName('สรุปแยกตามห้อง', usedNames));
+
+      // ชีตที่ 2: รายชื่อรวมทั้งหมดเรียงกลุ่มตามห้อง
+      const allDetailRows = [
+        ['ห้องเรียน', 'ลำดับในห้อง', 'รหัสนักศึกษา', 'ชื่อ-นามสกุล', 'สถานะ', 'เวลาเช็คชื่อ', 'ลิงก์รูปถ่าย']
+      ];
+
+      roomsToExport.forEach(rm => {
+        const combined = [
+          ...rm.presentList.map(s => ({ ...s, status: 'มาเข้าร่วม' })),
+          ...rm.absentList.map(s => ({ ...s, checkinTime: '-', photoUrl: '-', status: 'ขาด' }))
+        ].sort((a, b) => String(a.studentId).localeCompare(String(b.studentId)));
+
+        combined.forEach((s, idx) => {
+          allDetailRows.push([rm.room, idx + 1, s.studentId, s.fullName, s.status, s.checkinTime || '-', s.photoUrl || '-']);
+        });
+      });
+
+      const wsAll = XLSX.utils.aoa_to_sheet(allDetailRows);
+      wsAll['!cols'] = [{ wch: 14 }, { wch: 12 }, { wch: 16 }, { wch: 26 }, { wch: 14 }, { wch: 20 }, { wch: 36 }];
+      XLSX.utils.book_append_sheet(wb, wsAll, sanitizeSheetName('รายชื่อรวมทุกห้อง', usedNames));
+
+      // ชีตที่ 3 เป็นต้นไป: แยกชีตตามแต่ละห้อง
+      roomsToExport.forEach(rm => {
+        const roomRows = [
+          [`รายชื่อการเข้าร่วมกิจกรรม ห้อง ${rm.room}`],
+          ['กิจกรรม', `${ev.eventName} (${ev.roundName})`, 'วันที่', ev.eventDate],
+          ['ทั้งหมด', rm.total, 'มาเข้าร่วม', rm.present, 'ขาด', rm.absent],
+          [],
+          ['ลำดับ', 'รหัสนักศึกษา', 'ชื่อ-นามสกุล', 'สถานะ', 'เวลาเช็คชื่อ', 'ลิงก์รูปถ่าย']
+        ];
+
+        const combined = [
+          ...rm.presentList.map(s => ({ ...s, status: 'มาเข้าร่วม' })),
+          ...rm.absentList.map(s => ({ ...s, checkinTime: '-', photoUrl: '-', status: 'ขาด' }))
+        ].sort((a, b) => String(a.studentId).localeCompare(String(b.studentId)));
+
+        combined.forEach((s, idx) => {
+          roomRows.push([idx + 1, s.studentId, s.fullName, s.status, s.checkinTime || '-', s.photoUrl || '-']);
+        });
+
+        const wsRoom = XLSX.utils.aoa_to_sheet(roomRows);
+        wsRoom['!cols'] = [{ wch: 8 }, { wch: 16 }, { wch: 26 }, { wch: 14 }, { wch: 20 }, { wch: 36 }];
+        XLSX.utils.book_append_sheet(wb, wsRoom, sanitizeSheetName(`ห้อง_${rm.room}`, usedNames));
+      });
+
+      const safeEvName = ev.eventName.replace(/[\\\/\?\*\[\]:]/g, '_');
+      const scopeLabel = targetRoom === 'ALL' ? 'ทุกห้อง' : `ห้อง_${targetRoom.replace(/[\\\/\?\*\[\]:]/g, '-')}`;
+      XLSX.writeFile(wb, `รายงานเช็คชื่อ_${safeEvName}_${ev.eventDate}_${scopeLabel}.xlsx`);
     }
 
     async function sendLineNotify(targetRoom) {
