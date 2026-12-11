@@ -166,13 +166,12 @@
         <button id="btnRetake" class="btn btn-secondary hidden" type="button" style="margin-bottom:10px;">🔄 ถ่ายภาพใหม่</button>
         <button id="btnSubmit" class="btn btn-success" type="button" disabled>✅ ยืนยันส่งข้อมูลเช็คชื่อ</button>
         <p class="small" style="margin-top:8px;text-align:center;">
-          ปุ่มส่งจะปลดล็อกเฉพาะเมื่ออยู่ในเวลา, อยู่ในรัศมี GPS และตรวจพบใบหน้าชัดเจนเท่านั้น
+          ปุ่มส่งจะปลดล็อกเฉพาะเมื่ออยู่ในเวลา, อยู่ในพื้นที่ GPS และตรวจพบใบหน้าชัดเจนเท่านั้น
         </p>
       </div>
     </div>
   </div>
 
-  <!-- โหลด MediaPipe Face Detector สำหรับตรวจจับใบหน้าบนเบราว์เซอร์ -->
   <script type="module">
     import { FaceDetector, FilesetResolver } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
 
@@ -198,7 +197,6 @@
 
     const el = id => document.getElementById(id);
 
-    // ==================== สร้างรหัสล็อกเครื่อง (Device Lock) ====================
     async function getOrCreateDeviceHash() {
       let token = localStorage.getItem('college_att_device_token');
       if (!token) {
@@ -229,7 +227,6 @@
       }
     }
 
-    // ==================== เริ่มต้น LINE LIFF ====================
     async function initApp() {
       try {
         state.deviceHash = await getOrCreateDeviceHash();
@@ -245,7 +242,6 @@
           state.displayName = profile.displayName;
           state.pictureUrl = profile.pictureUrl || '';
         } else {
-          // โหมดทดสอบนอก LINE กรณียังไม่ได้ใส่ LIFF ID
           const urlParams = new URLSearchParams(location.search);
           state.lineUserId = urlParams.get('uid') || 'DEMO_USER_001';
           state.displayName = 'โหมดทดสอบ (ยังไม่ได้ตั้งค่า LIFF ID)';
@@ -309,7 +305,6 @@
         sel.appendChild(opt);
       });
 
-      // เลือกกิจกรรมที่เปิดอยู่เป็นอันดับแรก
       const openEv = state.events.find(e => e.status === 'OPEN') || state.events[0];
       sel.value = openEv.eventId;
       onSelectEvent();
@@ -321,7 +316,10 @@
       if (state.selectedEvent) {
         const s = new Date(state.selectedEvent.startTime).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
         const e = new Date(state.selectedEvent.endTime).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
-        el('eventDetail').textContent = `วันที่ ${state.selectedEvent.eventDate} • เวลา ${s} - ${e} น. • รัศมี GPS ไม่เกิน ${state.selectedEvent.radiusMeters} เมตร`;
+        const areaDesc = (Array.isArray(state.selectedEvent.polygonCoords) && state.selectedEvent.polygonCoords.length >= 3)
+          ? 'พื้นที่กรอบสี่เหลี่ยมที่กำหนด'
+          : `รัศมี GPS ไม่เกิน ${state.selectedEvent.radiusMeters} เมตร`;
+        el('eventDetail').textContent = `วันที่ ${state.selectedEvent.eventDate} • เวลา ${s} - ${e} น. • ${areaDesc}`;
       } else {
         el('eventDetail').textContent = '';
       }
@@ -331,7 +329,7 @@
 
     el('eventSelect').addEventListener('change', onSelectEvent);
 
-    // ==================== ตรวจสอบ GPS แบบเรียลไทม์ ====================
+    // ==================== ตรวจสอบ GPS (รองรับทั้งกรอบสี่เหลี่ยม 4 มุม และวงกลม) ====================
     function startGpsWatcher() {
       if (!navigator.geolocation) {
         setBadge('gpsBadge', 'อุปกรณ์ไม่รองรับ GPS', 'err');
@@ -354,6 +352,18 @@
       );
     }
 
+    function isPointInPolygon(lat, lng, polygon) {
+      let inside = false;
+      for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+        const xi = Number(polygon[i][0]), yi = Number(polygon[i][1]);
+        const xj = Number(polygon[j][0]), yj = Number(polygon[j][1]);
+        const intersect = ((yi > lng) !== (yj > lng)) &&
+          (lat < (xj - xi) * (lng - yi) / (yj - yi) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+
     function calculateDistance(lat1, lon1, lat2, lon2) {
       const R = 6371000;
       const toRad = d => d * Math.PI / 180;
@@ -367,12 +377,22 @@
       if (!state.selectedEvent || state.gps.lat === null) return;
       const dist = calculateDistance(state.gps.lat, state.gps.lng, state.selectedEvent.lat, state.selectedEvent.lng);
       state.gps.distance = Math.round(dist);
-      state.gps.inRange = dist <= state.selectedEvent.radiusMeters;
 
-      if (state.gps.inRange) {
-        setBadge('gpsBadge', `อยู่ในพื้นที่ (${state.gps.distance} ม.)`, 'ok');
+      const poly = state.selectedEvent.polygonCoords;
+      if (Array.isArray(poly) && poly.length >= 3) {
+        state.gps.inRange = isPointInPolygon(state.gps.lat, state.gps.lng, poly);
+        if (state.gps.inRange) {
+          setBadge('gpsBadge', 'อยู่ในกรอบพื้นที่กิจกรรม', 'ok');
+        } else {
+          setBadge('gpsBadge', `อยู่นอกกรอบพื้นที่ (ห่างจุดกลาง ${state.gps.distance} ม.)`, 'err');
+        }
       } else {
-        setBadge('gpsBadge', `อยู่นอกพื้นที่ (ห่าง ${state.gps.distance} ม.)`, 'err');
+        state.gps.inRange = dist <= state.selectedEvent.radiusMeters;
+        if (state.gps.inRange) {
+          setBadge('gpsBadge', `อยู่ในพื้นที่ (${state.gps.distance} ม.)`, 'ok');
+        } else {
+          setBadge('gpsBadge', `อยู่นอกพื้นที่ (ห่าง ${state.gps.distance} ม.)`, 'err');
+        }
       }
     }
 
@@ -443,7 +463,6 @@
             const box = det.boundingBox;
             const kps = det.keypoints || [];
 
-            // ตรวจว่าใบหน้ามีขนาดพอเหมาะและเห็นจุดสำคัญ (ตา จมูก ปาก) ชัดเจน ไม่ถูกปิดบัง
             const faceRatio = box.width / overlay.width;
             const hasKeypoints = kps.length >= 4;
             const clearFace = score >= 0.72 && faceRatio >= 0.18 && hasKeypoints;
@@ -476,7 +495,6 @@
       setBadge('faceBadge', ok ? 'พบใบหน้าชัดเจน' : 'ยังไม่ผ่านการสแกนหน้า', ok ? 'ok' : 'err');
     }
 
-    // ถ่ายภาพจากวิดีโอ
     el('btnCapture').addEventListener('click', () => {
       if (!state.liveFaceOk) return;
       const video = el('video');
@@ -509,7 +527,6 @@
       evaluateConditions();
     });
 
-    // ==================== ประเมินเงื่อนไขก่อนปลดล็อกปุ่มส่ง ====================
     function evaluateConditions() {
       const ev = state.selectedEvent;
       if (!ev) {
@@ -530,15 +547,12 @@
       state.deviceAllowed = !blocked;
       setBadge('deviceBadge', blocked ? 'ส่งแล้ว (ล็อก 1 เครื่อง/รอบ)' : 'พร้อมใช้งาน', blocked ? 'err' : 'ok');
 
-      // ย้ำเงื่อนไข: ส่งได้ต่อเมื่อ อยู่ในเวลา + อยู่ใน GPS + ยังไม่เคยส่ง + ถ่ายภาพที่มีใบหน้าแล้ว
       const canSubmit = state.timeValid && state.gps.inRange && state.deviceAllowed && !!state.capturedPhoto;
       el('btnSubmit').disabled = !canSubmit;
     }
 
-    // อัปเดตสถานะเวลาทุก 5 วินาที
     setInterval(evaluateConditions, 5000);
 
-    // ==================== ส่งข้อมูลเช็คชื่อไปที่ Google Apps Script ====================
     el('btnSubmit').addEventListener('click', async () => {
       if (!state.selectedEvent || !state.capturedPhoto) return;
 
@@ -546,7 +560,6 @@
       el('btnSubmit').textContent = '⏳ กำลังบันทึกข้อมูลเช็คชื่อ...';
 
       try {
-        // ใช้ text/plain เพื่อหลีกเลี่ยง CORS Preflight กับ Google Apps Script
         const res = await fetch(window.APP_CONFIG.GAS_API_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -566,7 +579,7 @@
         if (result.ok) {
           markLocallyLocked(state.selectedEvent.eventId);
           state.selectedEvent.alreadyCheckedIn = true;
-          showBanner(`✅ ${result.message} (เวลา ${result.checkinTime} | ระยะ ${result.distanceMeters} ม.)`, 'success');
+          showBanner(`✅ ${result.message} (เวลา ${result.checkinTime})`, 'success');
           el('btnSubmit').textContent = '✅ เช็คชื่อเรียบร้อยแล้ว';
           evaluateConditions();
         } else {
