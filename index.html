@@ -92,6 +92,16 @@
     .alert-error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
     .alert-success { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; }
     .small { font-size: 0.8rem; color: var(--muted); }
+    .empty-state {
+      text-align: center; padding: 26px 16px;
+    }
+    .empty-icon { font-size: 2.6rem; margin-bottom: 8px; }
+    .empty-title { font-size: 1.08rem; font-weight: 700; color: #1e293b; margin-bottom: 6px; }
+    .empty-desc { font-size: 0.88rem; color: var(--muted); margin-bottom: 14px; line-height: 1.5; }
+    .done-list {
+      text-align: left; background: #f0fdf4; border: 1px solid #bbf7d0;
+      border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.84rem; color: #166534;
+    }
   </style>
 </head>
 <body>
@@ -123,7 +133,18 @@
       </a>
     </div>
 
-    <!-- ส่วนเช็คชื่อ -->
+    <!-- กรณีไม่มีกิจกรรมให้เช็คชื่อขณะนี้ หรือเช็คชื่อครบแล้ว -->
+    <div id="emptyEventCard" class="card hidden">
+      <div class="empty-state">
+        <div id="emptyIcon" class="empty-icon">📭</div>
+        <div id="emptyTitle" class="empty-title">ไม่มีกิจกรรมให้เช็คชื่อขณะนี้</div>
+        <div id="emptyDesc" class="empty-desc">กรุณากลับมาตรวจสอบอีกครั้งเมื่อถึงเวลาเปิดรอบกิจกรรม</div>
+        <div id="doneListBox" class="done-list hidden"></div>
+        <button id="btnRefreshEvents" class="btn btn-secondary" type="button">🔄 ตรวจสอบกิจกรรมอีกครั้ง</button>
+      </div>
+    </div>
+
+    <!-- ส่วนเช็คชื่อ (แสดงเฉพาะเมื่อมีกิจกรรมที่เปิดอยู่และยังไม่เคยเช็คชื่อ) -->
     <div id="checkinSection" class="hidden">
       <div class="card">
         <h2>1. เลือกกิจกรรมที่ต้องการเช็คชื่อ</h2>
@@ -180,7 +201,8 @@
       displayName: '',
       pictureUrl: '',
       student: null,
-      events: [],
+      allEvents: [],
+      availableEvents: [],
       selectedEvent: null,
       gps: { lat: null, lng: null, accuracy: null, distance: null, inRange: false },
       timeValid: false,
@@ -225,6 +247,17 @@
         sent.push(eventId);
         localStorage.setItem('college_att_sent_events', JSON.stringify(sent));
       }
+    }
+
+    function stopCamera() {
+      state.cameraActive = false;
+      if (state.rafId) cancelAnimationFrame(state.rafId);
+      const video = el('video');
+      if (video && video.srcObject) {
+        video.srcObject.getTracks().forEach(t => t.stop());
+        video.srcObject = null;
+      }
+      el('btnStartCam').disabled = false;
     }
 
     async function initApp() {
@@ -273,11 +306,10 @@
       }
 
       state.student = data.student;
-      state.events = data.events || [];
+      state.allEvents = data.events || [];
 
       el('statusBanner').classList.add('hidden');
       el('studentCard').classList.remove('hidden');
-      el('checkinSection').classList.remove('hidden');
 
       el('avatarImg').src = state.pictureUrl || 'https://via.placeholder.com/48?text=ST';
       el('studentName').textContent = state.student.fullName;
@@ -287,32 +319,76 @@
     }
 
     function renderEventSelect() {
+      const now = new Date();
+
+      // กรองเฉพาะกิจกรรมที่เปิดอยู่ในขณะนี้ และยังไม่ได้เช็คชื่อ (ไม่ขึ้นกิจกรรมที่เช็คไปแล้วหรือหมดเวลาในดรอปดาวน์)
+      const checkedOpenEvents = [];
+      state.availableEvents = state.allEvents.filter(ev => {
+        const start = new Date(ev.startTime);
+        const end = new Date(ev.endTime);
+        const isOpenNow = now >= start && now <= end;
+        const alreadyDone = ev.alreadyCheckedIn || isLocallyLocked(ev.eventId);
+
+        if (isOpenNow && alreadyDone) {
+          checkedOpenEvents.push(ev);
+          return false;
+        }
+        return isOpenNow && !alreadyDone;
+      });
+
       const sel = el('eventSelect');
       sel.innerHTML = '';
 
-      if (state.events.length === 0) {
-        sel.innerHTML = '<option value="">-- ขณะนี้ยังไม่มีกิจกรรมที่เปิดใช้งาน --</option>';
+      if (state.availableEvents.length === 0) {
         state.selectedEvent = null;
-        evaluateConditions();
+        stopCamera();
+        el('checkinSection').classList.add('hidden');
+        el('emptyEventCard').classList.remove('hidden');
+
+        if (checkedOpenEvents.length > 0) {
+          el('emptyIcon').textContent = '✅';
+          el('emptyTitle').textContent = 'ไม่มีกิจกรรมให้เช็คชื่อขณะนี้';
+          el('emptyDesc').textContent = 'คุณได้เช็คชื่อกิจกรรมที่เปิดอยู่ในรอบนี้เรียบร้อยแล้ว';
+          const listHtml = checkedOpenEvents
+            .map(e => `<div>• <b>${e.eventName}</b> (${e.roundName}) — เช็คชื่อแล้ว</div>`)
+            .join('');
+          el('doneListBox').innerHTML = listHtml;
+          el('doneListBox').classList.remove('hidden');
+        } else {
+          el('emptyIcon').textContent = '📭';
+          el('emptyTitle').textContent = 'ไม่มีกิจกรรมให้เช็คชื่อขณะนี้';
+          el('emptyDesc').textContent = 'ขณะนี้ยังไม่มีรอบกิจกรรมที่เปิดให้เช็คชื่อ กรุณากลับมาตรวจสอบอีกครั้งตามเวลาที่วิทยาลัยกำหนด';
+          el('doneListBox').classList.add('hidden');
+        }
         return;
       }
 
-      state.events.forEach(ev => {
+      // มีกิจกรรมที่เปิดอยู่และยังไม่เช็คชื่อ -> แสดงฟอร์มเช็คชื่อ
+      el('emptyEventCard').classList.add('hidden');
+      el('checkinSection').classList.remove('hidden');
+
+      state.availableEvents.forEach(ev => {
         const opt = document.createElement('option');
         opt.value = ev.eventId;
-        const statusLabel = ev.status === 'OPEN' ? '🟢 เปิดเช็คชื่อ' : (ev.status === 'UPCOMING' ? '🟡 ยังไม่ถึงเวลา' : '🔴 หมดเวลา');
-        opt.textContent = `${statusLabel} | ${ev.eventName} (${ev.roundName})`;
+        opt.textContent = `🟢 ${ev.eventName} (${ev.roundName})`;
         sel.appendChild(opt);
       });
 
-      const openEv = state.events.find(e => e.status === 'OPEN') || state.events[0];
-      sel.value = openEv.eventId;
+      sel.value = state.availableEvents[0].eventId;
       onSelectEvent();
     }
 
+    el('btnRefreshEvents').addEventListener('click', async () => {
+      el('btnRefreshEvents').disabled = true;
+      el('btnRefreshEvents').textContent = '⏳ กำลังตรวจสอบ...';
+      await loadBootstrap();
+      el('btnRefreshEvents').disabled = false;
+      el('btnRefreshEvents').textContent = '🔄 ตรวจสอบกิจกรรมอีกครั้ง';
+    });
+
     function onSelectEvent() {
       const id = el('eventSelect').value;
-      state.selectedEvent = state.events.find(e => e.eventId === id) || null;
+      state.selectedEvent = state.availableEvents.find(e => e.eventId === id) || null;
       if (state.selectedEvent) {
         const s = new Date(state.selectedEvent.startTime).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
         const e = new Date(state.selectedEvent.endTime).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
@@ -329,7 +405,7 @@
 
     el('eventSelect').addEventListener('change', onSelectEvent);
 
-    // ==================== ตรวจสอบ GPS (รองรับทั้งกรอบสี่เหลี่ยม 4 มุม และวงกลม) ====================
+    // ==================== ตรวจสอบ GPS ====================
     function startGpsWatcher() {
       if (!navigator.geolocation) {
         setBadge('gpsBadge', 'อุปกรณ์ไม่รองรับ GPS', 'err');
@@ -539,9 +615,13 @@
       const end = new Date(ev.endTime);
       state.timeValid = now >= start && now <= end;
 
-      if (state.timeValid) setBadge('timeBadge', 'อยู่ในช่วงเวลา', 'ok');
-      else if (now < start) setBadge('timeBadge', 'ยังไม่ถึงเวลา', 'warn');
-      else setBadge('timeBadge', 'หมดเวลาแล้ว', 'err');
+      if (state.timeValid) {
+        setBadge('timeBadge', 'อยู่ในช่วงเวลา', 'ok');
+      } else {
+        // หากหมดเวลาระหว่างเปิดหน้าค้างไว้ ให้รีเฟรชรายการออกทันที
+        renderEventSelect();
+        return;
+      }
 
       const blocked = ev.alreadyCheckedIn || isLocallyLocked(ev.eventId);
       state.deviceAllowed = !blocked;
@@ -579,9 +659,13 @@
         if (result.ok) {
           markLocallyLocked(state.selectedEvent.eventId);
           state.selectedEvent.alreadyCheckedIn = true;
-          showBanner(`✅ ${result.message} (เวลา ${result.checkinTime})`, 'success');
-          el('btnSubmit').textContent = '✅ เช็คชื่อเรียบร้อยแล้ว';
-          evaluateConditions();
+          state.capturedPhoto = null;
+          el('previewImg').classList.add('hidden');
+          el('btnRetake').classList.add('hidden');
+          el('btnSubmit').textContent = '✅ ยืนยันส่งข้อมูลเช็คชื่อ';
+          showBanner(`✅ ${result.message} (${state.selectedEvent.eventName} เวลา ${result.checkinTime})`, 'success');
+          // นำกิจกรรมที่เช็คแล้วออกจากดรอปดาวน์ทันที
+          renderEventSelect();
         } else {
           showBanner('❌ ' + (result.error || 'ไม่สามารถเช็คชื่อได้'), 'error');
           el('btnSubmit').textContent = '✅ ยืนยันส่งข้อมูลเช็คชื่อ';
