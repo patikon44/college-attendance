@@ -633,48 +633,70 @@
 
     setInterval(evaluateConditions, 5000);
 
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+
     el('btnSubmit').addEventListener('click', async () => {
       if (!state.selectedEvent || !state.capturedPhoto) return;
 
       el('btnSubmit').disabled = true;
-      el('btnSubmit').textContent = '⏳ กำลังบันทึกข้อมูลเช็คชื่อ...';
+      const maxAttempts = 3;
+      const payloadStr = JSON.stringify({
+        action: 'checkin',
+        eventId: state.selectedEvent.eventId,
+        lineUserId: state.lineUserId,
+        lat: state.gps.lat,
+        lng: state.gps.lng,
+        deviceHash: state.deviceHash,
+        faceScore: state.capturedFaceScore,
+        photoBase64: state.capturedPhoto
+      });
 
-      try {
-        const res = await fetch(window.APP_CONFIG.GAS_API_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({
-            action: 'checkin',
-            eventId: state.selectedEvent.eventId,
-            lineUserId: state.lineUserId,
-            lat: state.gps.lat,
-            lng: state.gps.lng,
-            deviceHash: state.deviceHash,
-            faceScore: state.capturedFaceScore,
-            photoBase64: state.capturedPhoto
-          })
-        });
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        el('btnSubmit').textContent = attempt === 1
+          ? '⏳ กำลังบันทึกข้อมูลเช็คชื่อ...'
+          : `⏳ คิวหนาแน่น กำลังส่งซ้ำอัตโนมัติ (${attempt}/${maxAttempts})...`;
 
-        const result = await res.json();
-        if (result.ok) {
-          markLocallyLocked(state.selectedEvent.eventId);
-          state.selectedEvent.alreadyCheckedIn = true;
-          state.capturedPhoto = null;
-          el('previewImg').classList.add('hidden');
-          el('btnRetake').classList.add('hidden');
-          el('btnSubmit').textContent = '✅ ยืนยันส่งข้อมูลเช็คชื่อ';
-          showBanner(`✅ ${result.message} (${state.selectedEvent.eventName} เวลา ${result.checkinTime})`, 'success');
-          // นำกิจกรรมที่เช็คแล้วออกจากดรอปดาวน์ทันที
-          renderEventSelect();
-        } else {
+        try {
+          const res = await fetch(window.APP_CONFIG.GAS_API_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: payloadStr
+          });
+
+          const result = await res.json();
+          if (result.ok) {
+            markLocallyLocked(state.selectedEvent.eventId);
+            state.selectedEvent.alreadyCheckedIn = true;
+            state.capturedPhoto = null;
+            el('previewImg').classList.add('hidden');
+            el('btnRetake').classList.add('hidden');
+            el('btnSubmit').textContent = '✅ ยืนยันส่งข้อมูลเช็คชื่อ';
+            showBanner(`✅ ${result.message} (${state.selectedEvent.eventName} เวลา ${result.checkinTime})`, 'success');
+            renderEventSelect();
+            return;
+          }
+
+          if (result.retryable && attempt < maxAttempts) {
+            const waitMs = 1500 + Math.floor(Math.random() * 1500);
+            await sleep(waitMs);
+            continue;
+          }
+
           showBanner('❌ ' + (result.error || 'ไม่สามารถเช็คชื่อได้'), 'error');
           el('btnSubmit').textContent = '✅ ยืนยันส่งข้อมูลเช็คชื่อ';
           evaluateConditions();
+          return;
+        } catch (err) {
+          if (attempt < maxAttempts) {
+            const waitMs = 1500 + Math.floor(Math.random() * 1500);
+            await sleep(waitMs);
+            continue;
+          }
+          showBanner('⚠️ การเชื่อมต่อขัดข้อง กรุณากดยืนยันส่งใหม่อีกครั้ง (' + err.message + ')', 'error');
+          el('btnSubmit').textContent = '✅ ยืนยันส่งข้อมูลเช็คชื่อ';
+          evaluateConditions();
+          return;
         }
-      } catch (err) {
-        showBanner('เกิดข้อผิดพลาดในการเชื่อมต่อ: ' + err.message, 'error');
-        el('btnSubmit').textContent = '✅ ยืนยันส่งข้อมูลเช็คชื่อ';
-        evaluateConditions();
       }
     });
 
