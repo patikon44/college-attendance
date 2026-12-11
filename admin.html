@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>แอดมิน - ระบบเช็คชื่อกิจกรรมวิทยาลัย</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="./config.js"></script>
+  <style>
+    :root {
+      --primary: #1d4ed8;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+    }
+    * { box-sizing: border-box; font-family: 'Sarabun', -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+    .container { max-width: 960px; margin: 0 auto; }
+    .topbar {
+      background: #0f172a; color: #fff; padding: 16px 20px; border-radius: 14px;
+      display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;
+    }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+    .tab-btn {
+      padding: 10px 16px; border-radius: 10px; border: 1px solid var(--border);
+      background: #fff; cursor: pointer; font-weight: 600;
+    }
+    .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .card {
+      background: var(--card); border-radius: 14px; padding: 18px;
+      margin-bottom: 16px; border: 1px solid var(--border);
+    }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 4px; color: #334155; }
+    input, select, button {
+      width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
+      font-size: 0.95rem;
+    }
+    button { cursor: pointer; font-weight: 600; border: none; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-success { background: #15803d; color: #fff; }
+    .btn-danger { background: #dc2626; color: #fff; width: auto; padding: 6px 12px; font-size: 0.82rem; }
+    .btn-outline { background: #e2e8f0; color: #1e293b; }
+    #map { height: 280px; border-radius: 12px; margin: 10px 0; border: 1px solid var(--border); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { padding: 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { background: #f8fafc; color: #334155; }
+    .hidden { display: none !important; }
+    .pill { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; }
+    .pill-green { background: #dcfce7; color: #166534; }
+    .pill-red { background: #fee2e2; color: #991b1b; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <div>
+        <div style="font-size:1.15rem;font-weight:700;">🛠️ ระบบจัดการแอดมิน (College Attendance)</div>
+        <div style="font-size:0.82rem;opacity:0.8;">จัดการกิจกรรม • ปักหมุด GPS • ครูที่ปรึกษา • แจ้งเตือนคนขาดผ่าน LINE</div>
+      </div>
+      <button id="btnLogout" class="btn-outline hidden" style="width:auto;padding:8px 14px;" onclick="logout()">ออกจากระบบ</button>
+    </div>
+
+    <!-- หน้าล็อกอินแอดมิน -->
+    <div id="loginBox" class="card" style="max-width:400px;margin:40px auto;">
+      <h2 style="margin-top:0;">🔐 เข้าสู่ระบบแอดมิน</h2>
+      <label>รหัสผ่านแอดมิน (Admin PIN)</label>
+      <input type="password" id="pinInput" placeholder="กรอกรหัส PIN (ค่าเริ่มต้น 123456)" style="margin-bottom:12px;" />
+      <button class="btn-primary" onclick="login()">เข้าสู่ระบบ</button>
+      <div id="loginErr" style="color:#dc2626;font-size:0.85rem;margin-top:8px;"></div>
+    </div>
+
+    <!-- เนื้อหาหลัก -->
+    <div id="dashboard" class="hidden">
+      <div class="tabs">
+        <button class="tab-btn active" onclick="switchTab('events', this)">📅 จัดการกิจกรรม & GPS</button>
+        <button class="tab-btn" onclick="switchTab('advisors', this)">👩‍🏫 ครูที่ปรึกษา</button>
+        <button class="tab-btn" onclick="switchTab('report', this)">📢 สรุปคนขาด & แจ้งเตือน LINE</button>
+      </div>
+
+      <!-- แท็บ 1: จัดการกิจกรรม -->
+      <div id="tab-events">
+        <div class="card">
+          <h3 style="margin-top:0;">➕ เพิ่มกิจกรรม / รอบเช็คชื่อใหม่</h3>
+          <div class="grid-2">
+            <div>
+              <label>ชื่อกิจกรรม</label>
+              <input id="evName" placeholder="เช่น งานกีฬาสีประจำปี 2569" />
+            </div>
+            <div>
+              <label>ชื่อรอบ (เพิ่มได้หลายรอบต่อวัน)</label>
+              <input id="evRound" value="รอบเช้า" placeholder="เช่น รอบที่ 1 / รอบเช้า / รอบบ่าย" />
+            </div>
+            <div>
+              <label>วันที่จัดกิจกรรม</label>
+              <input type="date" id="evDate" />
+            </div>
+            <div>
+              <label>เวลาเริ่มเช็คชื่อ</label>
+              <input type="time" id="evStartTime" value="08:00" onchange="autoCalcEndTime()" />
+            </div>
+            <div>
+              <label>ระยะเวลาเปิดเช็คชื่อ (นาที)</label>
+              <input type="number" id="evDuration" value="60" min="5" onchange="autoCalcEndTime()" />
+            </div>
+            <div>
+              <label>เวลาสิ้นสุด (คำนวณอัตโนมัติ / แก้ไขได้)</label>
+              <input type="time" id="evEndTime" value="09:00" />
+            </div>
+          </div>
+
+          <div style="margin-top:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <label style="margin:0;">📍 ปักหมุดสถานที่ GPS (คลิกบนแผนที่เพื่อเปลี่ยนตำแหน่ง)</label>
+              <button type="button" class="btn-outline" style="width:auto;padding:6px 12px;font-size:0.82rem;" onclick="useMyLocation()">ดึงพิกัดปัจจุบัน</button>
+            </div>
+            <div id="map"></div>
+            <div class="grid-2">
+              <div><label>Latitude</label><input id="evLat" type="number" step="any" value="14.9930" onchange="updateMapFromInputs()" /></div>
+              <div><label>Longitude</label><input id="evLng" type="number" step="any" value="103.1029" onchange="updateMapFromInputs()" /></div>
+              <div><label>รัศมีที่อนุญาต (เมตร)</label><input id="evRadius" type="number" value="100" min="10" max="2000" onchange="updateMapFromInputs()" /></div>
+            </div>
+          </div>
+
+          <button class="btn-primary" style="margin-top:14px;" onclick="submitEvent()">💾 บันทึกกิจกรรม</button>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0;">รายการกิจกรรมทั้งหมด</h3>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>กิจกรรม / รอบ</th>
+                  <th>วันที่ & เวลา</th>
+                  <th>พิกัด GPS (รัศมี)</th>
+                  <th>สถานะ</th>
+                  <th>จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="eventsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- แท็บ 2: ครูที่ปรึกษา -->
+      <div id="tab-advisors" class="hidden">
+        <div class="card">
+          <h3 style="margin-top:0;">➕ เพิ่ม / แก้ไขครูที่ปรึกษา</h3>
+          <p style="font-size:0.85rem;color:var(--muted);margin-top:0;">
+            💡 แนะนำ: ให้ครูที่ปรึกษาแอดเพื่อนแชทบอทแล้วพิมพ์ <b>ลงทะเบียนครู ชื่อ ห้อง</b> ระบบจะดึง LINE User ID มาใส่ให้โดยอัตโนมัติ หรือแอดมินกรอกเพิ่มที่นี่ได้
+          </p>
+          <div class="grid-2">
+            <div><label>LINE User ID (ขึ้นต้นด้วย U...)</label><input id="advUid" placeholder="Uxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" /></div>
+            <div><label>ชื่อครูที่ปรึกษา</label><input id="advName" placeholder="เช่น อ.สมชาย ใจดี" /></div>
+            <div><label>ห้องที่ปรึกษา (ต้องตรงกับห้องนักเรียน)</label><input id="advRoom" placeholder="เช่น ปวช.1/1" /></div>
+          </div>
+          <button class="btn-primary" style="margin-top:12px;" onclick="submitAdvisor()">💾 บันทึกครูที่ปรึกษา</button>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0;">รายชื่อครูที่ปรึกษาในระบบ</h3>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead>
+                <tr><th>ชื่อครู</th><th>ห้องที่ปรึกษา</th><th>LINE User ID</th><th>จัดการ</th></tr>
+              </thead>
+              <tbody id="advisorsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- แท็บ 3: รายงานคนขาด & แจ้งเตือน -->
+      <div id="tab-report" class="hidden">
+        <div class="card">
+          <h3 style="margin-top:0;">📢 ตรวจสอบผู้ขาดกิจกรรม & ส่งแจ้งเตือนครูที่ปรึกษาทาง LINE</h3>
+          <div class="grid-2" style="align-items:end;">
+            <div>
+              <label>เลือกกิจกรรม</label>
+              <select id="reportEventSelect"></select>
+            </div>
+            <div>
+              <button class="btn-primary" onclick="loadAbsentReport()">🔍 ดูสรุปยอดแยกตามห้อง</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="reportResultBox" class="card hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+            <h3 id="reportTitle" style="margin:0;">สรุปผลการเข้าร่วม</h3>
+            <button class="btn-success" style="width:auto;padding:10px 16px;" onclick="sendLineNotify('ALL')">📨 ส่งแจ้งเตือนครูที่ปรึกษาทุกห้องทาง LINE</button>
+          </div>
+          <div id="reportRoomsContainer"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let adminPin = '';
+    let appData = { events: [], advisors: [] };
+    let map, marker, circle;
+
+    // ตั้งค่าวันที่เริ่มต้นเป็นวันนี้
+    document.getElementById('evDate').valueAsDate = new Date();
+
+    async function apiGet(params) {
+      const qs = new URLSearchParams(params).toString();
+      const res = await fetch(`${window.APP_CONFIG.GAS_API_URL}?${qs}`);
+      return res.json();
+    }
+
+    async function apiPost(body) {
+      const res = await fetch(window.APP_CONFIG.GAS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ ...body, pin: adminPin })
+      });
+      return res.json();
+    }
+
+    async function login() {
+      adminPin = document.getElementById('pinInput').value.trim();
+      const res = await apiGet({ action: 'getAdminData', pin: adminPin });
+      if (!res.ok) {
+        document.getElementById('loginErr').textContent = res.error || 'รหัสผ่านไม่ถูกต้อง';
+        return;
+      }
+      appData = res;
+      document.getElementById('loginBox').classList.add('hidden');
+      document.getElementById('dashboard').classList.remove('hidden');
+      document.getElementById('btnLogout').classList.remove('hidden');
+      initMap();
+      renderAll();
+    }
+
+    function logout() {
+      adminPin = '';
+      location.reload();
+    }
+
+    function switchTab(name, btn) {
+      ['events', 'advisors', 'report'].forEach(t => {
+        document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
+      });
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      if (name === 'events' && map) setTimeout(() => map.invalidateSize(), 150);
+    }
+
+    function initMap() {
+      if (map) return;
+      const lat = Number(document.getElementById('evLat').value);
+      const lng = Number(document.getElementById('evLng').value);
+      const radius = Number(document.getElementById('evRadius').value);
+
+      map = L.map('map').setView([lat, lng], 16);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© OpenStreetMap'
+      }).addTo(map);
+
+      marker = L.marker([lat, lng], { draggable: true }).addTo(map);
+      circle = L.circle([lat, lng], { radius, color: '#1d4ed8', fillOpacity: 0.15 }).addTo(map);
+
+      map.on('click', e => setMapPoint(e.latlng.lat, e.latlng.lng));
+      marker.on('dragend', e => {
+        const p = e.target.getLatLng();
+        setMapPoint(p.lat, p.lng);
+      });
+    }
+
+    function setMapPoint(lat, lng) {
+      document.getElementById('evLat').value = lat.toFixed(6);
+      document.getElementById('evLng').value = lng.toFixed(6);
+      marker.setLatLng([lat, lng]);
+      circle.setLatLng([lat, lng]);
+    }
+
+    function updateMapFromInputs() {
+      const lat = Number(document.getElementById('evLat').value);
+      const lng = Number(document.getElementById('evLng').value);
+      const r = Number(document.getElementById('evRadius').value);
+      if (marker && circle) {
+        marker.setLatLng([lat, lng]);
+        circle.setLatLng([lat, lng]).setRadius(r);
+        map.panTo([lat, lng]);
+      }
+    }
+
+    function useMyLocation() {
+      navigator.geolocation.getCurrentPosition(pos => {
+        setMapPoint(pos.coords.latitude, pos.coords.longitude);
+        map.setView([pos.coords.latitude, pos.coords.longitude], 17);
+      }, () => alert('ไม่สามารถดึงพิกัดปัจจุบันได้'));
+    }
+
+    function autoCalcEndTime() {
+      const startVal = document.getElementById('evStartTime').value;
+      const dur = Number(document.getElementById('evDuration').value || 60);
+      if (!startVal) return;
+      const [h, m] = startVal.split(':').map(Number);
+      const total = h * 60 + m + dur;
+      const eh = String(Math.floor(total / 60) % 24).padStart(2, '0');
+      const em = String(total % 60).padStart(2, '0');
+      document.getElementById('evEndTime').value = `${eh}:${em}`;
+    }
+
+    async function submitEvent() {
+      const dateStr = document.getElementById('evDate').value;
+      const startStr = document.getElementById('evStartTime').value;
+      const endStr = document.getElementById('evEndTime').value;
+
+      const event = {
+        eventName: document.getElementById('evName').value.trim(),
+        roundName: document.getElementById('evRound').value.trim(),
+        eventDate: dateStr,
+        startTime: `${dateStr}T${startStr}:00+07:00`,
+        endTime: `${dateStr}T${endStr}:00+07:00`,
+        durationMinutes: Number(document.getElementById('evDuration').value),
+        lat: Number(document.getElementById('evLat').value),
+        lng: Number(document.getElementById('evLng').value),
+        radiusMeters: Number(document.getElementById('evRadius').value)
+      };
+
+      if (!event.eventName || !dateStr) return alert('กรุณากรอกชื่อกิจกรรมและวันที่');
+
+      const res = await apiPost({ action: 'createEvent', event });
+      if (res.ok) {
+        alert('✅ เพิ่มกิจกรรมเรียบร้อยแล้ว');
+        document.getElementById('evName').value = '';
+        await refreshData();
+      } else {
+        alert('เกิดข้อผิดพลาด: ' + res.error);
+      }
+    }
+
+    async function deleteEventItem(eventId) {
+      if (!confirm('ยืนยันการลบกิจกรรมนี้?')) return;
+      const res = await apiPost({ action: 'deleteEvent', eventId });
+      if (res.ok) await refreshData();
+    }
+
+    async function submitAdvisor() {
+      const advisor = {
+        lineUserId: document.getElementById('advUid').value.trim(),
+        advisorName: document.getElementById('advName').value.trim(),
+        room: document.getElementById('advRoom').value.trim()
+      };
+      if (!advisor.lineUserId || !advisor.advisorName || !advisor.room) {
+        return alert('กรุณากรอกข้อมูลครูที่ปรึกษาให้ครบ');
+      }
+      const res = await apiPost({ action: 'saveAdvisor', advisor });
+      if (res.ok) {
+        alert('✅ บันทึกข้อมูลครูที่ปรึกษาแล้ว');
+        document.getElementById('advUid').value = '';
+        document.getElementById('advName').value = '';
+        document.getElementById('advRoom').value = '';
+        await refreshData();
+      }
+    }
+
+    async function deleteAdvisorItem(lineUserId) {
+      if (!confirm('ยืนยันการลบครูที่ปรึกษาท่านนี้?')) return;
+      const res = await apiPost({ action: 'deleteAdvisor', lineUserId });
+      if (res.ok) await refreshData();
+    }
+
+    async function refreshData() {
+      const res = await apiGet({ action: 'getAdminData', pin: adminPin });
+      if (res.ok) {
+        appData = res;
+        renderAll();
+      }
+    }
+
+    function renderAll() {
+      // ตารางกิจกรรม
+      const evBody = document.getElementById('eventsTableBody');
+      evBody.innerHTML = appData.events.map(ev => {
+        const s = new Date(ev.startTime).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+        const e = new Date(ev.endTime).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+        return `
+          <tr>
+            <td><b>${ev.eventName}</b><br><span style="font-size:0.8rem;color:var(--muted);">${ev.roundName}</span></td>
+            <td>${ev.eventDate}<br>${s} - ${e} น.</td>
+            <td>${ev.lat.toFixed(4)}, ${ev.lng.toFixed(4)}<br>รัศมี ${ev.radiusMeters} ม.</td>
+            <td><span class="pill ${ev.isActive ? 'pill-green' : 'pill-red'}">${ev.isActive ? 'เปิดใช้งาน' : 'ปิด'}</span></td>
+            <td><button class="btn-danger" onclick="deleteEventItem('${ev.eventId}')">ลบ</button></td>
+          </tr>`;
+      }).join('') || '<tr><td colspan="5">ยังไม่มีกิจกรรม</td></tr>';
+
+      // ตารางครูที่ปรึกษา
+      const advBody = document.getElementById('advisorsTableBody');
+      advBody.innerHTML = appData.advisors.map(a => `
+        <tr>
+          <td>${a.advisorName}</td>
+          <td><b>${a.room}</b></td>
+          <td style="font-family:monospace;font-size:0.8rem;">${a.lineUserId}</td>
+          <td><button class="btn-danger" onclick="deleteAdvisorItem('${a.lineUserId}')">ลบ</button></td>
+        </tr>`).join('') || '<tr><td colspan="4">ยังไม่มีครูที่ปรึกษา</td></tr>';
+
+      // Dropdown รายงาน
+      const repSel = document.getElementById('reportEventSelect');
+      repSel.innerHTML = appData.events.map(ev =>
+        `<option value="${ev.eventId}">${ev.eventDate} | ${ev.eventName} (${ev.roundName})</option>`
+      ).join('');
+    }
+
+    async function loadAbsentReport() {
+      const eventId = document.getElementById('reportEventSelect').value;
+      if (!eventId) return;
+      const res = await apiGet({ action: 'getAbsentReport', pin: adminPin, eventId });
+      if (!res.ok) return alert(res.error);
+
+      document.getElementById('reportResultBox').classList.remove('hidden');
+      document.getElementById('reportTitle').textContent = `สรุปผล: ${res.event.eventName} (${res.event.roundName})`;
+
+      const box = document.getElementById('reportRoomsContainer');
+      box.innerHTML = res.rooms.map(rm => {
+        const advNames = rm.advisors.map(a => a.advisorName).join(', ') || '⚠️ ยังไม่ได้ผูกครูที่ปรึกษา';
+        const absents = rm.absentList.map(s => `<li>${s.studentId} ${s.fullName}</li>`).join('') || '<li>ไม่มีผู้ขาดกิจกรรม 🎉</li>';
+        return `
+          <div style="border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+              <div>
+                <b>ห้อง ${rm.room}</b> • ครูที่ปรึกษา: ${advNames}<br>
+                <span style="font-size:0.88rem;">ทั้งหมด ${rm.total} คน | ✅ มา ${rm.present} คน | ❌ ขาด ${rm.absent} คน</span>
+              </div>
+              <button class="btn-success" style="width:auto;padding:8px 12px;font-size:0.85rem;" onclick="sendLineNotify('${rm.room}')">
+                ส่งแจ้งเตือนห้องนี้
+              </button>
+            </div>
+            <details style="margin-top:8px;">
+              <summary style="cursor:pointer;font-size:0.85rem;color:#b91c1c;">ดูรายชื่อผู้ขาด (${rm.absent} คน)</summary>
+              <ul style="margin:6px 0 0 18px;font-size:0.88rem;">${absents}</ul>
+            </details>
+          </div>`;
+      }).join('') || '<p>ไม่พบข้อมูลนักศึกษาในระบบ</p>';
+    }
+
+    async function sendLineNotify(targetRoom) {
+      const eventId = document.getElementById('reportEventSelect').value;
+      const label = targetRoom === 'ALL' ? 'ครูที่ปรึกษาทุกห้อง' : `ครูที่ปรึกษาห้อง ${targetRoom}`;
+      if (!confirm(`ยืนยันการส่งรายงานคนขาดทาง LINE ไปยัง ${label}?`)) return;
+
+      const res = await apiPost({ action: 'notifyAdvisors', eventId, targetRoom });
+      if (res.ok) {
+        let msg = `✅ ${res.message}`;
+        if (res.skippedRooms && res.skippedRooms.length > 0) {
+          msg += `\n(ข้ามห้องที่ยังไม่มีครูที่ปรึกษา: ${res.skippedRooms.join(', ')})`;
+        }
+        alert(msg);
+      } else {
+        alert('❌ เกิดข้อผิดพลาด: ' + res.error);
+      }
+    }
+  </script>
+</body>
+</html>

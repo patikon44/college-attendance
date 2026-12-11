@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>เช็คชื่อกิจกรรมวิทยาลัย</title>
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <script src="./config.js"></script>
+  <style>
+    :root {
+      --primary: #1d4ed8;
+      --primary-dark: #1e40af;
+      --success: #15803d;
+      --danger: #b91c1c;
+      --warning: #b45309;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; font-family: 'Sarabun', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 14px; }
+    .container { max-width: 480px; margin: 0 auto; }
+    .header {
+      background: linear-gradient(135deg, #1e3a8a, #2563eb);
+      color: #fff; padding: 18px; border-radius: 16px; margin-bottom: 14px;
+      box-shadow: 0 4px 14px rgba(30, 58, 138, 0.2);
+    }
+    .header h1 { margin: 0 0 4px; font-size: 1.25rem; }
+    .header p { margin: 0; font-size: 0.9rem; opacity: 0.9; }
+    .card {
+      background: var(--card); border-radius: 16px; padding: 16px;
+      margin-bottom: 14px; border: 1px solid var(--border);
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+    }
+    .card h2 { margin: 0 0 12px; font-size: 1rem; color: #1e293b; }
+    .profile-box { display: flex; align-items: center; gap: 12px; }
+    .avatar { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; background: #cbd5e1; }
+    .badge {
+      display: inline-block; padding: 4px 10px; border-radius: 999px;
+      font-size: 0.78rem; font-weight: 600;
+    }
+    .badge-ok { background: #dcfce7; color: var(--success); }
+    .badge-err { background: #fee2e2; color: var(--danger); }
+    .badge-warn { background: #fef3c7; color: var(--warning); }
+
+    select, button {
+      width: 100%; padding: 12px 14px; border-radius: 12px; font-size: 0.98rem;
+      border: 1px solid var(--border);
+    }
+    select { background: #fff; margin-bottom: 10px; }
+
+    .checklist { display: grid; gap: 8px; margin-top: 10px; }
+    .check-item {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 12px; border-radius: 10px; background: #f8fafc;
+      border: 1px solid var(--border); font-size: 0.88rem;
+    }
+    .camera-wrap {
+      position: relative; width: 100%; aspect-ratio: 3/4; background: #0f172a;
+      border-radius: 14px; overflow: hidden; margin-bottom: 10px;
+    }
+    video, canvas#overlay, img#previewImg {
+      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+    }
+    video { transform: scaleX(-1); }
+    canvas#overlay { transform: scaleX(-1); pointer-events: none; }
+    .face-pill {
+      position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+      padding: 7px 14px; border-radius: 999px; font-size: 0.82rem; font-weight: 600;
+      background: rgba(15, 23, 42, 0.82); color: #fff; white-space: nowrap;
+      backdrop-filter: blur(4px);
+    }
+    .face-pill.ok { background: rgba(21, 128, 61, 0.92); }
+    .face-pill.err { background: rgba(185, 28, 28, 0.92); }
+
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+    .btn {
+      border: none; font-weight: 600; cursor: pointer; transition: 0.15s;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-dark); }
+    .btn-secondary { background: #e2e8f0; color: #1e293b; }
+    .btn-success { background: var(--success); color: #fff; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .hidden { display: none !important; }
+    .alert {
+      padding: 12px 14px; border-radius: 12px; font-size: 0.9rem; margin-bottom: 12px;
+    }
+    .alert-info { background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; }
+    .alert-error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+    .alert-success { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; }
+    .small { font-size: 0.8rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>🎓 ระบบเช็คชื่อกิจกรรมวิทยาลัย</h1>
+      <p>ยืนยันตัวตนด้วยใบหน้า + พิกัด GPS แบบเรียลไทม์</p>
+    </div>
+
+    <div id="statusBanner" class="alert alert-info">กำลังเชื่อมต่อบัญชี LINE และโหลดข้อมูลกิจกรรม...</div>
+
+    <!-- ข้อมูลนักศึกษา -->
+    <div id="studentCard" class="card hidden">
+      <div class="profile-box">
+        <img id="avatarImg" class="avatar" src="" alt="avatar" />
+        <div>
+          <div id="studentName" style="font-weight:700;font-size:1rem;">-</div>
+          <div id="studentMeta" class="small">-</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- กรณียังไม่ลงทะเบียน -->
+    <div id="registerCard" class="card hidden">
+      <h2>⚠️ ยังไม่ได้ลงทะเบียนสมาชิก</h2>
+      <p class="small" style="margin-bottom:12px;">กรุณากรอกข้อมูลนักศึกษาผ่าน Google Form ก่อนเข้าใช้งานเช็คชื่อ (ระบบจะแนบ LINE User ID ให้อัตโนมัติ)</p>
+      <a id="registerLink" href="#" target="_blank" style="text-decoration:none;">
+        <button class="btn btn-primary" type="button">ไปหน้าลงทะเบียนสมาชิก (Google Form)</button>
+      </a>
+    </div>
+
+    <!-- ส่วนเช็คชื่อ -->
+    <div id="checkinSection" class="hidden">
+      <div class="card">
+        <h2>1. เลือกกิจกรรมที่ต้องการเช็คชื่อ</h2>
+        <select id="eventSelect"></select>
+        <div id="eventDetail" class="small"></div>
+
+        <div class="checklist">
+          <div class="check-item">
+            <span>🕒 ช่วงเวลากิจกรรม</span>
+            <span id="timeBadge" class="badge badge-warn">กำลังตรวจสอบ</span>
+          </div>
+          <div class="check-item">
+            <span>📍 พิกัด GPS พื้นที่กิจกรรม</span>
+            <span id="gpsBadge" class="badge badge-warn">กำลังค้นหาพิกัด...</span>
+          </div>
+          <div class="check-item">
+            <span>📱 สิทธิ์เครื่อง / บัญชี (1 ครั้ง/รอบ)</span>
+            <span id="deviceBadge" class="badge badge-ok">พร้อมใช้งาน</span>
+          </div>
+          <div class="check-item">
+            <span>🙂 ตรวจจับใบหน้า (ไม่ปิดบังใบหน้า)</span>
+            <span id="faceBadge" class="badge badge-warn">รอเปิดกล้อง</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>2. ถ่ายภาพยืนยันตัวตนในหน้าเว็บ</h2>
+        <div class="camera-wrap">
+          <video id="video" autoplay playsinline muted></video>
+          <canvas id="overlay"></canvas>
+          <img id="previewImg" class="hidden" alt="ภาพที่ถ่าย" />
+          <div id="facePill" class="face-pill">กด "เปิดกล้อง" เพื่อเริ่มสแกนใบหน้า</div>
+        </div>
+
+        <div class="btn-row">
+          <button id="btnStartCam" class="btn btn-secondary" type="button">📷 เปิดกล้อง</button>
+          <button id="btnCapture" class="btn btn-primary" type="button" disabled>📸 ถ่ายภาพ</button>
+        </div>
+        <button id="btnRetake" class="btn btn-secondary hidden" type="button" style="margin-bottom:10px;">🔄 ถ่ายภาพใหม่</button>
+        <button id="btnSubmit" class="btn btn-success" type="button" disabled>✅ ยืนยันส่งข้อมูลเช็คชื่อ</button>
+        <p class="small" style="margin-top:8px;text-align:center;">
+          ปุ่มส่งจะปลดล็อกเฉพาะเมื่ออยู่ในเวลา, อยู่ในรัศมี GPS และตรวจพบใบหน้าชัดเจนเท่านั้น
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- โหลด MediaPipe Face Detector สำหรับตรวจจับใบหน้าบนเบราว์เซอร์ -->
+  <script type="module">
+    import { FaceDetector, FilesetResolver } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+
+    const state = {
+      lineUserId: '',
+      displayName: '',
+      pictureUrl: '',
+      student: null,
+      events: [],
+      selectedEvent: null,
+      gps: { lat: null, lng: null, accuracy: null, distance: null, inRange: false },
+      timeValid: false,
+      deviceAllowed: true,
+      deviceHash: '',
+      cameraActive: false,
+      faceDetector: null,
+      liveFaceOk: false,
+      liveFaceScore: 0,
+      capturedPhoto: null,
+      capturedFaceScore: 0,
+      rafId: null
+    };
+
+    const el = id => document.getElementById(id);
+
+    // ==================== สร้างรหัสล็อกเครื่อง (Device Lock) ====================
+    async function getOrCreateDeviceHash() {
+      let token = localStorage.getItem('college_att_device_token');
+      if (!token) {
+        token = 'DEV-' + crypto.randomUUID();
+        localStorage.setItem('college_att_device_token', token);
+      }
+      const fpRaw = [
+        token,
+        navigator.userAgent,
+        screen.width + 'x' + screen.height,
+        Intl.DateTimeFormat().resolvedOptions().timeZone
+      ].join('|');
+
+      const hashBuf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(fpRaw));
+      return Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+    }
+
+    function isLocallyLocked(eventId) {
+      const sent = JSON.parse(localStorage.getItem('college_att_sent_events') || '[]');
+      return sent.includes(eventId);
+    }
+
+    function markLocallyLocked(eventId) {
+      const sent = JSON.parse(localStorage.getItem('college_att_sent_events') || '[]');
+      if (!sent.includes(eventId)) {
+        sent.push(eventId);
+        localStorage.setItem('college_att_sent_events', JSON.stringify(sent));
+      }
+    }
+
+    // ==================== เริ่มต้น LINE LIFF ====================
+    async function initApp() {
+      try {
+        state.deviceHash = await getOrCreateDeviceHash();
+
+        if (window.APP_CONFIG.LIFF_ID_STUDENT && !window.APP_CONFIG.LIFF_ID_STUDENT.includes('YOUR_LIFF_ID')) {
+          await liff.init({ liffId: window.APP_CONFIG.LIFF_ID_STUDENT });
+          if (!liff.isLoggedIn()) {
+            liff.login();
+            return;
+          }
+          const profile = await liff.getProfile();
+          state.lineUserId = profile.userId;
+          state.displayName = profile.displayName;
+          state.pictureUrl = profile.pictureUrl || '';
+        } else {
+          // โหมดทดสอบนอก LINE กรณียังไม่ได้ใส่ LIFF ID
+          const urlParams = new URLSearchParams(location.search);
+          state.lineUserId = urlParams.get('uid') || 'DEMO_USER_001';
+          state.displayName = 'โหมดทดสอบ (ยังไม่ได้ตั้งค่า LIFF ID)';
+        }
+
+        await loadBootstrap();
+        startGpsWatcher();
+        initFaceDetector();
+      } catch (err) {
+        showBanner('เกิดข้อผิดพลาดในการเริ่มต้นระบบ: ' + err.message, 'error');
+      }
+    }
+
+    async function loadBootstrap() {
+      const url = `${window.APP_CONFIG.GAS_API_URL}?action=getBootstrap&lineUserId=${encodeURIComponent(state.lineUserId)}`;
+      const res = await fetch(url);
+      const data = await res.json();
+
+      if (!data.ok) {
+        showBanner(data.error || 'โหลดข้อมูลไม่สำเร็จ', 'error');
+        return;
+      }
+
+      if (!data.registered) {
+        el('statusBanner').classList.add('hidden');
+        el('registerCard').classList.remove('hidden');
+        el('registerLink').href = data.registerFormUrl;
+        return;
+      }
+
+      state.student = data.student;
+      state.events = data.events || [];
+
+      el('statusBanner').classList.add('hidden');
+      el('studentCard').classList.remove('hidden');
+      el('checkinSection').classList.remove('hidden');
+
+      el('avatarImg').src = state.pictureUrl || 'https://via.placeholder.com/48?text=ST';
+      el('studentName').textContent = state.student.fullName;
+      el('studentMeta').textContent = `รหัส ${state.student.studentId} • ห้อง ${state.student.room}`;
+
+      renderEventSelect();
+    }
+
+    function renderEventSelect() {
+      const sel = el('eventSelect');
+      sel.innerHTML = '';
+
+      if (state.events.length === 0) {
+        sel.innerHTML = '<option value="">-- ขณะนี้ยังไม่มีกิจกรรมที่เปิดใช้งาน --</option>';
+        state.selectedEvent = null;
+        evaluateConditions();
+        return;
+      }
+
+      state.events.forEach(ev => {
+        const opt = document.createElement('option');
+        opt.value = ev.eventId;
+        const statusLabel = ev.status === 'OPEN' ? '🟢 เปิดเช็คชื่อ' : (ev.status === 'UPCOMING' ? '🟡 ยังไม่ถึงเวลา' : '🔴 หมดเวลา');
+        opt.textContent = `${statusLabel} | ${ev.eventName} (${ev.roundName})`;
+        sel.appendChild(opt);
+      });
+
+      // เลือกกิจกรรมที่เปิดอยู่เป็นอันดับแรก
+      const openEv = state.events.find(e => e.status === 'OPEN') || state.events[0];
+      sel.value = openEv.eventId;
+      onSelectEvent();
+    }
+
+    function onSelectEvent() {
+      const id = el('eventSelect').value;
+      state.selectedEvent = state.events.find(e => e.eventId === id) || null;
+      if (state.selectedEvent) {
+        const s = new Date(state.selectedEvent.startTime).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+        const e = new Date(state.selectedEvent.endTime).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+        el('eventDetail').textContent = `วันที่ ${state.selectedEvent.eventDate} • เวลา ${s} - ${e} น. • รัศมี GPS ไม่เกิน ${state.selectedEvent.radiusMeters} เมตร`;
+      } else {
+        el('eventDetail').textContent = '';
+      }
+      recalculateGps();
+      evaluateConditions();
+    }
+
+    el('eventSelect').addEventListener('change', onSelectEvent);
+
+    // ==================== ตรวจสอบ GPS แบบเรียลไทม์ ====================
+    function startGpsWatcher() {
+      if (!navigator.geolocation) {
+        setBadge('gpsBadge', 'อุปกรณ์ไม่รองรับ GPS', 'err');
+        return;
+      }
+      navigator.geolocation.watchPosition(
+        pos => {
+          state.gps.lat = pos.coords.latitude;
+          state.gps.lng = pos.coords.longitude;
+          state.gps.accuracy = pos.coords.accuracy;
+          recalculateGps();
+          evaluateConditions();
+        },
+        err => {
+          setBadge('gpsBadge', 'กรุณาเปิดสิทธิ์ GPS', 'err');
+          state.gps.inRange = false;
+          evaluateConditions();
+        },
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+      );
+    }
+
+    function calculateDistance(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = d => d * Math.PI / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function recalculateGps() {
+      if (!state.selectedEvent || state.gps.lat === null) return;
+      const dist = calculateDistance(state.gps.lat, state.gps.lng, state.selectedEvent.lat, state.selectedEvent.lng);
+      state.gps.distance = Math.round(dist);
+      state.gps.inRange = dist <= state.selectedEvent.radiusMeters;
+
+      if (state.gps.inRange) {
+        setBadge('gpsBadge', `อยู่ในพื้นที่ (${state.gps.distance} ม.)`, 'ok');
+      } else {
+        setBadge('gpsBadge', `อยู่นอกพื้นที่ (ห่าง ${state.gps.distance} ม.)`, 'err');
+      }
+    }
+
+    // ==================== ตรวจจับใบหน้าด้วย MediaPipe ====================
+    async function initFaceDetector() {
+      try {
+        const vision = await FilesetResolver.forVisionTasks(
+          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+        );
+        state.faceDetector = await FaceDetector.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',
+            delegate: 'GPU'
+          },
+          runningMode: 'VIDEO',
+          minDetectionConfidence: 0.65
+        });
+      } catch (err) {
+        console.error('FaceDetector init failed:', err);
+      }
+    }
+
+    el('btnStartCam').addEventListener('click', async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 960 } },
+          audio: false
+        });
+        const video = el('video');
+        video.srcObject = stream;
+        await video.play();
+
+        state.cameraActive = true;
+        state.capturedPhoto = null;
+        el('previewImg').classList.add('hidden');
+        el('btnRetake').classList.add('hidden');
+        el('btnStartCam').disabled = true;
+        el('facePill').textContent = 'กำลังสแกนใบหน้า...';
+        runFaceLoop();
+      } catch (err) {
+        showBanner('ไม่สามารถเปิดกล้องได้ กรุณาอนุญาตสิทธิ์กล้องใน LINE/เบราว์เซอร์: ' + err.message, 'error');
+      }
+    });
+
+    function runFaceLoop() {
+      const video = el('video');
+      const overlay = el('overlay');
+      const ctx = overlay.getContext('2d');
+
+      const tick = () => {
+        if (!state.cameraActive || state.capturedPhoto) return;
+
+        if (video.readyState >= 2 && state.faceDetector) {
+          overlay.width = video.videoWidth;
+          overlay.height = video.videoHeight;
+          ctx.clearRect(0, 0, overlay.width, overlay.height);
+
+          const result = state.faceDetector.detectForVideo(video, performance.now());
+          const detections = result.detections || [];
+
+          if (detections.length === 0) {
+            updateFaceUI(false, 0, 'ไม่พบใบหน้า กรุณหันหน้าเข้ากล้อง');
+          } else if (detections.length > 1) {
+            updateFaceUI(false, 0, 'พบมากกว่า 1 ใบหน้า กรุณาถ่ายทีละคน');
+          } else {
+            const det = detections[0];
+            const score = det.categories[0]?.score || 0;
+            const box = det.boundingBox;
+            const kps = det.keypoints || [];
+
+            // ตรวจว่าใบหน้ามีขนาดพอเหมาะและเห็นจุดสำคัญ (ตา จมูก ปาก) ชัดเจน ไม่ถูกปิดบัง
+            const faceRatio = box.width / overlay.width;
+            const hasKeypoints = kps.length >= 4;
+            const clearFace = score >= 0.72 && faceRatio >= 0.18 && hasKeypoints;
+
+            ctx.strokeStyle = clearFace ? '#22c55e' : '#f59e0b';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(box.originX, box.originY, box.width, box.height);
+
+            if (clearFace) {
+              updateFaceUI(true, score, `ตรวจพบใบหน้าชัดเจน (${Math.round(score * 100)}%)`);
+            } else if (faceRatio < 0.18) {
+              updateFaceUI(false, score, 'ขยับใบหน้าเข้ามาใกล้กล้องอีกนิด');
+            } else {
+              updateFaceUI(false, score, 'กรุณาเปิดใบหน้าให้ชัดเจน (ห้ามปิดหน้า)');
+            }
+          }
+        }
+        state.rafId = requestAnimationFrame(tick);
+      };
+      tick();
+    }
+
+    function updateFaceUI(ok, score, text) {
+      state.liveFaceOk = ok;
+      state.liveFaceScore = score;
+      const pill = el('facePill');
+      pill.textContent = text;
+      pill.className = 'face-pill ' + (ok ? 'ok' : 'err');
+      el('btnCapture').disabled = !ok;
+      setBadge('faceBadge', ok ? 'พบใบหน้าชัดเจน' : 'ยังไม่ผ่านการสแกนหน้า', ok ? 'ok' : 'err');
+    }
+
+    // ถ่ายภาพจากวิดีโอ
+    el('btnCapture').addEventListener('click', () => {
+      if (!state.liveFaceOk) return;
+      const video = el('video');
+      const cap = document.createElement('canvas');
+      cap.width = 640;
+      cap.height = Math.round((video.videoHeight / video.videoWidth) * 640);
+      const ctx = cap.getContext('2d');
+      ctx.translate(cap.width, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(video, 0, 0, cap.width, cap.height);
+
+      state.capturedPhoto = cap.toDataURL('image/jpeg', 0.82);
+      state.capturedFaceScore = state.liveFaceScore;
+
+      el('previewImg').src = state.capturedPhoto;
+      el('previewImg').classList.remove('hidden');
+      el('btnRetake').classList.remove('hidden');
+      el('btnCapture').disabled = true;
+      el('facePill').textContent = '📸 บันทึกภาพเรียบร้อย พร้อมส่ง';
+      el('facePill').className = 'face-pill ok';
+      setBadge('faceBadge', `ถ่ายภาพแล้ว (${Math.round(state.capturedFaceScore * 100)}%)`, 'ok');
+      evaluateConditions();
+    });
+
+    el('btnRetake').addEventListener('click', () => {
+      state.capturedPhoto = null;
+      el('previewImg').classList.add('hidden');
+      el('btnRetake').classList.add('hidden');
+      runFaceLoop();
+      evaluateConditions();
+    });
+
+    // ==================== ประเมินเงื่อนไขก่อนปลดล็อกปุ่มส่ง ====================
+    function evaluateConditions() {
+      const ev = state.selectedEvent;
+      if (!ev) {
+        el('btnSubmit').disabled = true;
+        return;
+      }
+
+      const now = new Date();
+      const start = new Date(ev.startTime);
+      const end = new Date(ev.endTime);
+      state.timeValid = now >= start && now <= end;
+
+      if (state.timeValid) setBadge('timeBadge', 'อยู่ในช่วงเวลา', 'ok');
+      else if (now < start) setBadge('timeBadge', 'ยังไม่ถึงเวลา', 'warn');
+      else setBadge('timeBadge', 'หมดเวลาแล้ว', 'err');
+
+      const blocked = ev.alreadyCheckedIn || isLocallyLocked(ev.eventId);
+      state.deviceAllowed = !blocked;
+      setBadge('deviceBadge', blocked ? 'ส่งแล้ว (ล็อก 1 เครื่อง/รอบ)' : 'พร้อมใช้งาน', blocked ? 'err' : 'ok');
+
+      // ย้ำเงื่อนไข: ส่งได้ต่อเมื่อ อยู่ในเวลา + อยู่ใน GPS + ยังไม่เคยส่ง + ถ่ายภาพที่มีใบหน้าแล้ว
+      const canSubmit = state.timeValid && state.gps.inRange && state.deviceAllowed && !!state.capturedPhoto;
+      el('btnSubmit').disabled = !canSubmit;
+    }
+
+    // อัปเดตสถานะเวลาทุก 5 วินาที
+    setInterval(evaluateConditions, 5000);
+
+    // ==================== ส่งข้อมูลเช็คชื่อไปที่ Google Apps Script ====================
+    el('btnSubmit').addEventListener('click', async () => {
+      if (!state.selectedEvent || !state.capturedPhoto) return;
+
+      el('btnSubmit').disabled = true;
+      el('btnSubmit').textContent = '⏳ กำลังบันทึกข้อมูลเช็คชื่อ...';
+
+      try {
+        // ใช้ text/plain เพื่อหลีกเลี่ยง CORS Preflight กับ Google Apps Script
+        const res = await fetch(window.APP_CONFIG.GAS_API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'checkin',
+            eventId: state.selectedEvent.eventId,
+            lineUserId: state.lineUserId,
+            lat: state.gps.lat,
+            lng: state.gps.lng,
+            deviceHash: state.deviceHash,
+            faceScore: state.capturedFaceScore,
+            photoBase64: state.capturedPhoto
+          })
+        });
+
+        const result = await res.json();
+        if (result.ok) {
+          markLocallyLocked(state.selectedEvent.eventId);
+          state.selectedEvent.alreadyCheckedIn = true;
+          showBanner(`✅ ${result.message} (เวลา ${result.checkinTime} | ระยะ ${result.distanceMeters} ม.)`, 'success');
+          el('btnSubmit').textContent = '✅ เช็คชื่อเรียบร้อยแล้ว';
+          evaluateConditions();
+        } else {
+          showBanner('❌ ' + (result.error || 'ไม่สามารถเช็คชื่อได้'), 'error');
+          el('btnSubmit').textContent = '✅ ยืนยันส่งข้อมูลเช็คชื่อ';
+          evaluateConditions();
+        }
+      } catch (err) {
+        showBanner('เกิดข้อผิดพลาดในการเชื่อมต่อ: ' + err.message, 'error');
+        el('btnSubmit').textContent = '✅ ยืนยันส่งข้อมูลเช็คชื่อ';
+        evaluateConditions();
+      }
+    });
+
+    function setBadge(id, text, type) {
+      const b = el(id);
+      b.textContent = text;
+      b.className = 'badge badge-' + type;
+    }
+
+    function showBanner(msg, type) {
+      const b = el('statusBanner');
+      b.textContent = msg;
+      b.className = 'alert alert-' + type;
+      b.classList.remove('hidden');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    initApp();
+  </script>
+</body>
+</html>
